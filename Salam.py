@@ -14,3 +14,16 @@ try:
 except ValueError:
   print()
   print("Yasini ancaq reqemlerle yaz ")  
+  while True:
+    try:
+        yas = int(input("Yasin necedir? "))
+        break
+    except ValueError:
+        print("Yasini ancaq reqemlerle yaz")
+
+print("Yaxsi, basa dusdum. Sen " + str(yas) + " yasindasan.")
+
+if yas >= 18:
+    print("sen boyuksen")
+else:
+    print("sen usaqsan")
