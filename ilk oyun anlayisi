@@ -1,1 +1,709 @@
+import tkinter as tk
+import random
+import math
+import time
 
+KUB = 25
+SUTUN, SETIR = 32, 20
+EN, HUN = SUTUN * KUB, SETIR * KUB
+W, H = 16, 44
+XMIN, XMAX = -2000 * KUB, 2000 * KUB
+SU_SEVIYE = 13
+SU = 6
+FAZA = 25
+GUNDUZ_GOY = "#9fd8f5"
+GECE_GOY = "#0b1a3a"
+MAKS_CAN = 10
+BERPA_VAXTI = 5
+
+RENGLER = {
+    1: ("Cimen", "#5fbf3f"),
+    2: ("Torpaq", "#8b5a2b"),
+    3: ("Das", "#8a8a8a"),
+    4: ("Agac", "#a0522d"),
+    5: ("Yarpaq", "#2e8b57"),
+    6: ("Su", "#3a7bd5"),
+}
+INVENTAR_SIRA = [4, 3, 6]
+
+pencere = tk.Tk()
+pencere.title("Kasifin Dunyasi")
+
+secim_cercive = tk.Frame(pencere)
+secim_cercive.pack(pady=5)
+tk.Label(secim_cercive, text="Rejim sec:", font=("Arial", 14)).pack(side="left", padx=5)
+
+kanvas = tk.Canvas(pencere, width=EN, height=HUN, bg=GUNDUZ_GOY, highlightthickness=0,
+                   scrollregion=(XMIN, 0, XMAX, HUN))
+kanvas.pack()
+melumat = tk.Label(pencere, font=("Arial", 11))
+melumat.pack()
+
+rejim = None
+dunya = {}
+sekiller = {}
+hundurlukler = {}
+yaradilmis = set()
+envanter = {4: 0, 3: 0, 6: 0}
+secilmis = 4
+px, py = 0, 0
+vx, vy = 0, 0.0
+basili = set()
+ekran_x, my = 0, 0
+mx = 0
+kadr = 0
+ucur = False
+son_bosluq = 0
+qacis = False
+son_yon_basma = {"sol": 0, "sag": 0}
+inv_acik = False
+inv_qutular = []
+
+gunduz = True
+faza_basladi = time.time()
+ulduzlar = [(random.randint(0, EN), random.randint(0, 200)) for _ in range(40)]
+canavarlar = []
+oxlar = []
+son_dogma = 0
+can = MAKS_CAN
+son_zerer = 0
+son_berpa = 0
+oldu = False
+dogma_x, dogma_y = 0, 0
+
+SOL_DUYMELER = ("left", "a")
+SAG_DUYMELER = ("right", "d")
+
+def qarisdir(r1, r2, t):
+    t = max(0, min(1, t))
+    a = [int(r1[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(r2[i:i + 2], 16) for i in (1, 3, 5)]
+    c = [int(a[i] + (b[i] - a[i]) * t) for i in range(3)]
+    return "#%02x%02x%02x" % tuple(c)
+
+def blok_qoy(x, y, nov):
+    if (x, y) in sekiller:
+        kanvas.delete(sekiller[(x, y)])
+    kenar = "#2a5aa0" if nov == SU else "#333333"
+    sekiller[(x, y)] = kanvas.create_rectangle(
+        x * KUB, y * KUB, x * KUB + KUB, y * KUB + KUB,
+        fill=RENGLER[nov][1], outline=kenar)
+    dunya[(x, y)] = nov
+
+def blok_sil(x, y):
+    if (x, y) in dunya:
+        kanvas.delete(sekiller[(x, y)])
+        del sekiller[(x, y)]
+        del dunya[(x, y)]
+
+def agac_ek(x, yer):
+    for i in range(1, 4):
+        blok_qoy(x, yer - i, 4)
+    for dx in range(-1, 2):
+        for dy in range(4, 6):
+            blok_qoy(x + dx, yer - dy, 5)
+
+def sutun_yarat(x):
+    yaradilmis.add(x)
+    if x - 1 in hundurlukler:
+        h = hundurlukler[x - 1]
+    elif x + 1 in hundurlukler:
+        h = hundurlukler[x + 1]
+    else:
+        h = 12
+    h += random.choice([-1, 0, 0, 1])
+    h = max(8, min(15, h))
+    hundurlukler[x] = h
+    for y in range(h, SETIR):
+        if y == h:
+            blok_qoy(x, y, 1 if h <= SU_SEVIYE else 2)
+        elif y < h + 3:
+            blok_qoy(x, y, 2)
+        else:
+            blok_qoy(x, y, 3)
+    if h > SU_SEVIYE:
+        for y in range(SU_SEVIYE, h):
+            blok_qoy(x, y, SU)
+    elif abs(x - 3) > 3 and random.randint(1, 7) == 1:
+        agac_ek(x, h)
+
+def xerite_yenile(kam_x):
+    sol = int(kam_x // KUB) - 4
+    sag = sol + SUTUN + 8
+    for c in range(sol, sag):
+        if c not in yaradilmis:
+            sutun_yarat(c)
+
+def berkdir(gx, gy):
+    nov = dunya.get((gx, gy))
+    return nov is not None and nov != SU
+
+def toqqusur(x, y):
+    if y < 0 or y + H > HUN:
+        return True
+    for gx in range(x // KUB, (x + W - 1) // KUB + 1):
+        for gy in range(y // KUB, (y + H - 1) // KUB + 1):
+            if berkdir(gx, gy):
+                return True
+    return False
+
+def x_hereket(dx):
+    global px
+    isare = 1 if dx > 0 else -1
+    for _ in range(abs(dx)):
+        if toqqusur(px + isare, py):
+            return
+        px += isare
+
+def y_hereket(dy):
+    global py
+    isare = 1 if dy > 0 else -1
+    for _ in range(abs(dy)):
+        if toqqusur(px, py + isare):
+            return True
+        py += isare
+    return False
+
+def yerdedir():
+    return toqqusur(px, py + 1)
+
+def catir(gx, gy):
+    if rejim == "kreativ":
+        return True
+    cx = (gx + 0.5) * KUB
+    cy = (gy + 0.5) * KUB
+    return math.hypot(cx - (px + W / 2), cy - (py + H / 2)) <= 4 * KUB
+
+def zerer_al(miqdar):
+    global can, son_zerer, oldu, vy
+    if rejim != "survival" or oldu:
+        return
+    can -= miqdar
+    son_zerer = time.time()
+    vy = -5
+    if can <= 0:
+        can = 0
+        oldu = True
+
+def can_berpa():
+    global can, son_berpa
+    indi = time.time()
+    if rejim != "survival" or oldu or can >= MAKS_CAN:
+        son_berpa = indi
+        return
+    if indi - son_berpa >= BERPA_VAXTI:
+        can += 1
+        son_berpa = indi
+
+# ---------- Goy, gunes, ay ----------
+
+def goyu_ciz(p):
+    kanvas.delete("goy")
+    kam = kanvas.canvasx(0)
+    if gunduz:
+        reng = qarisdir(GUNDUZ_GOY, GECE_GOY, (p - 0.85) / 0.15)
+    else:
+        reng = qarisdir(GECE_GOY, GUNDUZ_GOY, (p - 0.85) / 0.15)
+    kanvas.config(bg=reng)
+
+    gx = kam + 40 + p * (EN - 80)
+    gy = 170 - math.sin(p * math.pi) * 130
+    if gunduz:
+        kanvas.create_oval(gx - 38, gy - 38, gx + 38, gy + 38, fill="#fff3b0",
+                           outline="", tags="goy")
+        kanvas.create_oval(gx - 26, gy - 26, gx + 26, gy + 26, fill="#ffd93b",
+                           outline="#f5b700", width=2, tags="goy")
+    else:
+        for sx, sy in ulduzlar:
+            kanvas.create_oval(kam + sx, sy, kam + sx + 2, sy + 2, fill="white",
+                               outline="", tags="goy")
+        kanvas.create_oval(gx - 22, gy - 22, gx + 22, gy + 22, fill="#e8e8f0",
+                           outline="#c8c8d8", width=2, tags="goy")
+        kanvas.create_oval(gx - 10, gy - 12, gx - 2, gy - 4, fill="#c8c8d8",
+                           outline="", tags="goy")
+        kanvas.create_oval(gx + 4, gy + 2, gx + 14, gy + 12, fill="#c8c8d8",
+                           outline="", tags="goy")
+        kanvas.create_oval(gx - 8, gy + 8, gx - 3, gy + 13, fill="#c8c8d8",
+                           outline="", tags="goy")
+    kanvas.tag_lower("goy")
+
+# ---------- Canavarlar ----------
+
+def canavar_yarat():
+    kam = kanvas.canvasx(0)
+    if random.randint(0, 1) == 0:
+        x = int(kam) - 40
+    else:
+        x = int(kam) + EN + 20
+    gx = x // KUB
+    if gx not in yaradilmis:
+        sutun_yarat(gx)
+    ust = SETIR
+    for gy in range(SETIR):
+        if berkdir(gx, gy):
+            ust = gy
+            break
+    y = ust * KUB - H - 1
+    while toqqusur(x, y) and y > 0:
+        y -= 1
+    nov = random.choice(["zombi", "zombi", "skelet"])
+    canavarlar.append({"nov": nov, "x": x, "y": y, "vy": 0.0, "can": 3,
+                       "ox_vaxt": time.time(), "yon": 1})
+
+def canavar_x(m, dx):
+    isare = 1 if dx > 0 else -1
+    for _ in range(abs(dx)):
+        if toqqusur(m["x"] + isare, m["y"]):
+            return True
+        m["x"] += isare
+    return False
+
+def canavar_y(m, dy):
+    isare = 1 if dy > 0 else -1
+    for _ in range(abs(dy)):
+        if toqqusur(m["x"], m["y"] + isare):
+            return True
+        m["y"] += isare
+    return False
+
+def canavarlari_yenile():
+    indi = time.time()
+    for m in canavarlar[:]:
+        mesafe = (px + W / 2) - (m["x"] + W / 2)
+        if abs(mesafe) > 40 * KUB:
+            canavarlar.remove(m)
+            continue
+        m["yon"] = 1 if mesafe > 0 else -1
+        addim = 0
+        if m["nov"] == "zombi":
+            addim = 2 * m["yon"]
+        else:
+            if abs(mesafe) > 7 * KUB:
+                addim = 2 * m["yon"]
+            elif abs(mesafe) < 4 * KUB:
+                addim = -2 * m["yon"]
+            if abs(mesafe) < 11 * KUB and indi - m["ox_vaxt"] > 2:
+                m["ox_vaxt"] = indi
+                oxlar.append({"x": m["x"] + W / 2, "y": m["y"] + 18,
+                              "vx": 7 * m["yon"]})
+        yerde = toqqusur(m["x"], m["y"] + 1)
+        if addim != 0:
+            bloklandi = canavar_x(m, addim)
+            if bloklandi and yerde:
+                m["vy"] = -9
+        m["vy"] = min(m["vy"] + 0.6, 10)
+        a = int(round(m["vy"]))
+        if a != 0 and canavar_y(m, a):
+            m["vy"] = 0
+
+        if m["nov"] == "zombi" and not oldu:
+            if (m["x"] < px + W and m["x"] + W > px and
+                    m["y"] < py + H and m["y"] + H > py):
+                if indi - son_zerer > 1:
+                    zerer_al(1)
+
+    for o in oxlar[:]:
+        o["x"] += o["vx"]
+        gx, gy = int(o["x"]) // KUB, int(o["y"]) // KUB
+        if berkdir(gx, gy) or abs(o["x"] - px) > EN:
+            oxlar.remove(o)
+            continue
+        if px <= o["x"] <= px + W and py <= o["y"] <= py + H:
+            oxlar.remove(o)
+            zerer_al(1)
+
+def canavarlari_ciz():
+    kanvas.delete("canavar")
+    for m in canavarlar:
+        x, y, yon = m["x"], m["y"], m["yon"]
+        if m["nov"] == "zombi":
+            kanvas.create_rectangle(x + 2, y + 30, x + 7, y + H, fill="#3d3d3d",
+                                    outline="", tags="canavar")
+            kanvas.create_rectangle(x + 9, y + 30, x + 14, y + H, fill="#333333",
+                                    outline="", tags="canavar")
+            kanvas.create_polygon(x, y + 16, x + W, y + 16, x + W, y + 30,
+                                  x + 12, y + 33, x + 8, y + 29, x + 4, y + 33, x, y + 30,
+                                  fill="#6b4f3a", outline="", tags="canavar")
+            kanvas.create_oval(x - 1, y, x + W + 1, y + 18, fill="#7a9a6a",
+                               outline="#5a7a4a", tags="canavar")
+            gz = x + W / 2 + yon * 4
+            kanvas.create_oval(gz - 2, y + 6, gz + 2, y + 10, fill="#ff2a2a",
+                               outline="", tags="canavar")
+            kanvas.create_line(x + W / 2, y + 20, x + W / 2 + yon * 16, y + 20,
+                               width=5, fill="#7a9a6a", capstyle=tk.ROUND, tags="canavar")
+        else:
+            sumuk = "#e8e8e0"
+            kanvas.create_line(x + 5, y + 30, x + 3, y + H, width=3, fill=sumuk, tags="canavar")
+            kanvas.create_line(x + 11, y + 30, x + 13, y + H, width=3, fill=sumuk, tags="canavar")
+            kanvas.create_line(x + 8, y + 16, x + 8, y + 30, width=3, fill=sumuk, tags="canavar")
+            for i in range(3):
+                kanvas.create_line(x + 3, y + 19 + i * 4, x + 13, y + 19 + i * 4,
+                                   width=2, fill=sumuk, tags="canavar")
+            kanvas.create_oval(x, y, x + W, y + 16, fill=sumuk, outline="#bdbdb5",
+                               tags="canavar")
+            gz = x + W / 2 + yon * 3
+            kanvas.create_oval(gz - 3, y + 5, gz + 1, y + 9, fill="#222222",
+                               outline="", tags="canavar")
+            el_x = x + W / 2 + yon * 14
+            kanvas.create_line(x + 8, y + 19, el_x, y + 19, width=2, fill=sumuk,
+                               tags="canavar")
+            if yon > 0:
+                kanvas.create_arc(el_x - 6, y + 9, el_x + 6, y + 29, start=-90, extent=180,
+                                  style="arc", outline="#8b5a2b", width=2, tags="canavar")
+            else:
+                kanvas.create_arc(el_x - 6, y + 9, el_x + 6, y + 29, start=90, extent=180,
+                                  style="arc", outline="#8b5a2b", width=2, tags="canavar")
+    for o in oxlar:
+        isare = 1 if o["vx"] > 0 else -1
+        kanvas.create_line(o["x"] - 12 * isare, o["y"], o["x"], o["y"], width=2,
+                           fill="#8b5a2b", tags="canavar")
+        kanvas.create_line(o["x"], o["y"], o["x"] + 3 * isare, o["y"], width=3,
+                           fill="#aaaaaa", tags="canavar")
+
+# ---------- Oyuncu ----------
+
+def adami_ciz():
+    kanvas.delete("adam")
+    merkez_x = px + W / 2
+    bas_y = py + 9
+    bucaq = math.atan2(my - bas_y, mx - merkez_x)
+    sag = mx >= merkez_x
+
+    if oldu:
+        kanvas.create_rectangle(px - 14, py + H - 12, px + W + 14, py + H,
+                                fill="#e67e22", outline="", tags="adam")
+        return
+
+    yanip = rejim == "survival" and time.time() - son_zerer < 0.3
+    koynek = "#ff4d4d" if yanip else "#e67e22"
+
+    hereketde = vx != 0 and yerdedir()
+    ofset = 3 if hereketde and (kadr // 6) % 2 == 0 else (-3 if hereketde else 0)
+    kanvas.create_rectangle(px + 2 + ofset, py + 30, px + 7 + ofset, py + H,
+                            fill="#34495e", outline="", tags="adam")
+    kanvas.create_rectangle(px + 9 - ofset, py + 30, px + 14 - ofset, py + H,
+                            fill="#2c3e50", outline="", tags="adam")
+
+    canta_x = px - 5 if sag else px + W + 1
+    kanvas.create_rectangle(canta_x, py + 17, canta_x + 4, py + 29,
+                            fill="#6b4226", outline="", tags="adam")
+    kanvas.create_rectangle(px, py + 16, px + W, py + 31,
+                            fill=koynek, outline="", tags="adam")
+
+    kanvas.create_oval(px - 1, py, px + W + 1, py + 18,
+                       fill="#f1c27d", outline="", tags="adam")
+    kanvas.create_rectangle(px - 1, py, px + W + 1, py + 5,
+                            fill="#16a085", outline="", tags="adam")
+    if sag:
+        kanvas.create_rectangle(px + W + 1, py + 3, px + W + 7, py + 6,
+                                fill="#16a085", outline="", tags="adam")
+    else:
+        kanvas.create_rectangle(px - 7, py + 3, px - 1, py + 6,
+                                fill="#16a085", outline="", tags="adam")
+
+    ex = merkez_x + math.cos(bucaq) * 5
+    ey = bas_y + math.sin(bucaq) * 3
+    kanvas.create_oval(ex - 2, ey - 2, ex + 2, ey + 2, fill="black", outline="", tags="adam")
+
+    ciyin_x, ciyin_y = merkez_x, py + 19
+    el_x = ciyin_x + math.cos(bucaq) * 14
+    el_y = ciyin_y + math.sin(bucaq) * 14
+    kanvas.create_line(ciyin_x, ciyin_y, el_x, el_y, width=5,
+                       fill="#d35400", capstyle=tk.ROUND, tags="adam")
+    kanvas.create_oval(el_x - 3, el_y - 3, el_x + 3, el_y + 3,
+                       fill="#f1c27d", outline="", tags="adam")
+
+def secim_ciz():
+    kanvas.delete("secim")
+    if inv_acik or oldu:
+        return
+    gx, gy = int(mx) // KUB, int(my) // KUB
+    reng = "white" if catir(gx, gy) else "red"
+    kanvas.create_rectangle(gx * KUB, gy * KUB, gx * KUB + KUB, gy * KUB + KUB,
+                            outline=reng, width=2, tags="secim")
+
+def hud_ciz(qalan):
+    kanvas.delete("hud")
+    kam = kanvas.canvasx(0)
+    if rejim == "survival":
+        for i in range(MAKS_CAN):
+            reng = "#e02424" if i < can else "#555555"
+            hx = kam + 12 + i * 20
+            kanvas.create_oval(hx, 10, hx + 9, 19, fill=reng, outline="", tags="hud")
+            kanvas.create_oval(hx + 7, 10, hx + 16, 19, fill=reng, outline="", tags="hud")
+            kanvas.create_polygon(hx, 15, hx + 16, 15, hx + 8, 25, fill=reng,
+                                  outline="", tags="hud")
+    vaxt = ("Gunduz" if gunduz else "Gece") + " - " + str(qalan) + " san"
+    yazi_reng = "#1a1a1a" if gunduz else "white"
+    kanvas.create_text(kam + EN / 2, 18, text=vaxt, fill=yazi_reng,
+                       font=("Arial", 13, "bold"), tags="hud")
+    if oldu:
+        kanvas.create_text(kam + EN / 2, 150, text="Oldun!", fill="#e02424",
+                           font=("Arial", 32, "bold"), tags="hud")
+        kanvas.create_text(kam + EN / 2, 190, text="Yeniden dogulmaq ucun R bas",
+                           fill="white", font=("Arial", 14), tags="hud")
+
+def inventari_ciz():
+    global inv_qutular
+    kanvas.delete("inv")
+    inv_qutular = []
+    if not inv_acik:
+        return
+    kam = kanvas.canvasx(0)
+    x0 = kam + EN / 2 - 160
+    y0 = 140
+    kanvas.create_rectangle(x0, y0, x0 + 320, y0 + 170, fill="#3b3b3b",
+                            outline="#dddddd", width=3, tags="inv")
+    kanvas.create_text(x0 + 160, y0 + 22, text="INVENTAR", fill="white",
+                       font=("Arial", 16, "bold"), tags="inv")
+    for i, nov in enumerate(INVENTAR_SIRA):
+        qx = x0 + 25 + i * 95
+        qy = y0 + 50
+        cerceve = "#ffd93b" if nov == secilmis else "#999999"
+        kalinliq = 4 if nov == secilmis else 2
+        kanvas.create_rectangle(qx, qy, qx + 80, qy + 80, fill="#5a5a5a",
+                                outline=cerceve, width=kalinliq, tags="inv")
+        kanvas.create_rectangle(qx + 20, qy + 12, qx + 60, qy + 52,
+                                fill=RENGLER[nov][1], outline="#222222", tags="inv")
+        say = str(envanter[nov]) if rejim == "survival" else "sonsuz"
+        kanvas.create_text(qx + 40, qy + 66, text=RENGLER[nov][0] + ": " + say,
+                           fill="white", font=("Arial", 10), tags="inv")
+        kanvas.create_text(qx + 10, qy + 10, text=str(i + 1), fill="#cccccc",
+                           font=("Arial", 9), tags="inv")
+        inv_qutular.append((qx, qy, qx + 80, qy + 80, nov))
+    kanvas.create_text(x0 + 160, y0 + 155, text="Sec: klik ve ya 1-3  |  Bagla: I",
+                       fill="#cccccc", font=("Arial", 10), tags="inv")
+
+def melumati_yenile():
+    ad = RENGLER[secilmis][0]
+    if rejim == "survival":
+        say = " (" + str(envanter[secilmis]) + " eded)"
+        ucus = ""
+    else:
+        say = ""
+        ucus = " | Ucus: " + ("ACIQ" if ucur else "bagli") + " (2 defe bosluq)"
+        if ucur:
+            ucus += " | Suret: " + ("SURETLI" if qacis else "normal") + " (2 defe sag/sol)"
+    melumat.config(text="Rejim: " + rejim + " | Elinde: " + ad + say + ucus +
+                   "\nI: inventar, Oxlar/AD: hereket, Bosluq: hoppan, Asagi/S: enmek, "
+                   "M: rejim, sol klik: qoy/vur, sag klik: sindir, R: yeniden dogul")
+
+def kamera():
+    kam_x = px + W / 2 - EN / 2
+    xerite_yenile(kam_x)
+    kanvas.xview_moveto((kam_x - XMIN) / (XMAX - XMIN))
+
+# ---------- Esas dongu ----------
+
+def dongu():
+    global vx, vy, kadr, mx, ucur, gunduz, faza_basladi, son_dogma
+    kadr += 1
+    indi = time.time()
+
+    kecen = indi - faza_basladi
+    if kecen >= FAZA:
+        gunduz = not gunduz
+        faza_basladi = indi
+        kecen = 0
+        if gunduz:
+            canavarlar.clear()
+            oxlar.clear()
+    p = kecen / FAZA
+
+    if not gunduz and indi - son_dogma > 3 and len(canavarlar) < 6:
+        son_dogma = indi
+        canavar_yarat()
+
+    hiz = 8 if (ucur and qacis) else 4
+    vx = 0
+    yuxari = asagi = False
+    if not inv_acik and not oldu:
+        if any(d in basili for d in SOL_DUYMELER):
+            vx = -hiz
+        if any(d in basili for d in SAG_DUYMELER):
+            vx = hiz
+        yuxari = "space" in basili or "up" in basili or "w" in basili
+        asagi = "down" in basili or "s" in basili
+
+    if ucur:
+        if yuxari:
+            vy = -4
+        elif asagi:
+            vy = 4
+        else:
+            vy = 0
+        if asagi and yerdedir():
+            ucur = False
+    else:
+        vy = min(vy + 0.6, 10)
+        if yuxari and yerdedir():
+            vy = -9
+
+    if vx != 0:
+        x_hereket(vx)
+    addim = int(round(vy))
+    if addim != 0 and y_hereket(addim):
+        vy = 0
+
+    canavarlari_yenile()
+    can_berpa()
+
+    kamera()
+    mx = kanvas.canvasx(ekran_x)
+    goyu_ciz(p)
+    secim_ciz()
+    canavarlari_ciz()
+    adami_ciz()
+    hud_ciz(int(FAZA - kecen) + 1)
+    inventari_ciz()
+    melumati_yenile()
+    pencere.after(16, dongu)
+
+# ---------- Mause ve klaviatura ----------
+
+def sol_klik(event):
+    global secilmis
+    wx = kanvas.canvasx(event.x)
+    wy = event.y
+    if inv_acik:
+        for x1, y1, x2, y2, nov in inv_qutular:
+            if x1 <= wx <= x2 and y1 <= wy <= y2:
+                secilmis = nov
+        return
+    if oldu:
+        return
+
+    for m in canavarlar[:]:
+        if m["x"] - 3 <= wx <= m["x"] + W + 3 and m["y"] <= wy <= m["y"] + H:
+            uzaq = math.hypot(wx - (px + W / 2), wy - (py + H / 2))
+            if rejim == "kreativ" or uzaq <= 4 * KUB:
+                m["can"] -= 1
+                geri = 15 if m["x"] > px else -15
+                canavar_x(m, geri)
+                m["vy"] = -4
+                if m["can"] <= 0:
+                    canavarlar.remove(m)
+            return
+
+    gx = int(wx) // KUB
+    gy = wy // KUB
+    movcud = dunya.get((gx, gy))
+    if movcud is not None and movcud != SU:
+        return
+    if not catir(gx, gy):
+        return
+    if secilmis != SU:
+        bx1, by1 = gx * KUB, gy * KUB
+        if bx1 < px + W and bx1 + KUB > px and by1 < py + H and by1 + KUB > py:
+            return
+    if rejim == "survival":
+        if envanter[secilmis] <= 0:
+            return
+        envanter[secilmis] -= 1
+    blok_qoy(gx, gy, secilmis)
+
+def sag_klik(event):
+    if inv_acik or oldu:
+        return
+    gx = int(kanvas.canvasx(event.x)) // KUB
+    gy = event.y // KUB
+    if (gx, gy) in dunya and catir(gx, gy):
+        nov = dunya[(gx, gy)]
+        blok_sil(gx, gy)
+        if rejim == "survival" and nov in envanter:
+            envanter[nov] += 1
+
+def mause_hereket(event):
+    global ekran_x, my
+    ekran_x, my = event.x, event.y
+
+def yeniden_dogul():
+    global px, py, vy, can, oldu, ucur
+    px, py = dogma_x, dogma_y
+    while toqqusur(px, py):
+        py -= 1
+    vy = 0
+    can = MAKS_CAN
+    oldu = False
+    ucur = False
+
+def duyme_basildi(event):
+    global secilmis, rejim, vy, ucur, son_bosluq, qacis, inv_acik
+    acar = event.keysym.lower()
+    yeni_basildi = acar not in basili
+
+    if acar == "r" and yeni_basildi and oldu:
+        yeniden_dogul()
+
+    if acar == "i" and yeni_basildi and rejim is not None:
+        inv_acik = not inv_acik
+
+    if acar == "space" and yeni_basildi and rejim == "kreativ" and not inv_acik:
+        indi = time.time()
+        if indi - son_bosluq < 0.3:
+            ucur = not ucur
+            vy = 0
+            son_bosluq = 0
+        else:
+            son_bosluq = indi
+
+    if yeni_basildi and ucur and (acar in SOL_DUYMELER or acar in SAG_DUYMELER):
+        yon = "sol" if acar in SOL_DUYMELER else "sag"
+        indi = time.time()
+        if indi - son_yon_basma[yon] < 0.3:
+            qacis = True
+            son_yon_basma[yon] = 0
+        else:
+            son_yon_basma[yon] = indi
+
+    basili.add(acar)
+
+    if len(acar) == 1 and acar in "123":
+        secilmis = INVENTAR_SIRA[int(acar) - 1]
+    if acar == "m" and rejim is not None:
+        rejim = "kreativ" if rejim == "survival" else "survival"
+        ucur = False
+        qacis = False
+        vy = 0
+
+def duyme_buraxildi(event):
+    global qacis
+    acar = event.keysym.lower()
+    basili.discard(acar)
+    if acar in SOL_DUYMELER or acar in SAG_DUYMELER:
+        if not any(d in basili for d in SOL_DUYMELER + SAG_DUYMELER):
+            qacis = False
+
+def basla(secilen):
+    global rejim, px, py, faza_basladi, dogma_x, dogma_y
+    rejim = secilen
+    secim_cercive.destroy()
+    for c in range(-6, SUTUN + 6):
+        sutun_yarat(c)
+    gx = 3
+    ust = SETIR
+    for gy in range(SETIR):
+        if berkdir(gx, gy):
+            ust = gy
+            break
+    px = gx * KUB + 4
+    py = ust * KUB - H - 1
+    while toqqusur(px, py):
+        py -= 1
+    dogma_x, dogma_y = px, py
+    faza_basladi = time.time()
+    pencere.focus_set()
+    dongu()
+
+tk.Button(secim_cercive, text="Survival", font=("Arial", 12), width=10,
+          command=lambda: basla("survival")).pack(side="left", padx=5)
+tk.Button(secim_cercive, text="Kreativ", font=("Arial", 12), width=10,
+          command=lambda: basla("kreativ")).pack(side="left", padx=5)
+
+kanvas.bind("<Motion>", mause_hereket)
+kanvas.bind("<Button-1>", sol_klik)
+kanvas.bind("<Button-3>", sag_klik)
+pencere.bind("<KeyPress>", duyme_basildi)
+pencere.bind("<KeyRelease>", duyme_buraxildi)
+
+pencere.mainloop()
