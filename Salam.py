@@ -12,6 +12,7 @@ while True:
         yas = int(input("Yasin necedir? "))
         break
     except ValueError:
+        print()
         print("Yasini ancaq reqemlerle yaz")
 
 print()
